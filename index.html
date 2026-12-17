@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>槓桿爆倉遊樂場 Liquidation Playground</title>
+<style>
+  /* ===== 黑板粉筆教室風格：深綠黑板 + 粉筆字，不用漸層、不用卡片堆疊 ===== */
+  :root{
+    --board:#1f2e27;
+    --board-dark:#17241e;
+    --chalk:#f2efe2;
+    --chalk-dim:#c9c6b4;
+    --chalk-yellow:#f5d76e;
+    --chalk-red:#ff9a86;
+    --chalk-green:#9fd8b4;
+    --chalk-blue:#a8c8d8;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    background:var(--board);
+    color:var(--chalk);
+    font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
+    line-height:1.75;
+    font-size:17px;
+  }
+  .wrap{max-width:880px;margin:0 auto;padding:20px 18px 70px;}
+  h1,h2,h3{line-height:1.35;margin:0;}
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;}
+  .yellow{color:var(--chalk-yellow);}
+  .red{color:var(--chalk-red);}
+  .green{color:var(--chalk-green);}
+  .dim{color:var(--chalk-dim);}
+
+  /* ===== 標題區：像老師在黑板上寫的課名 ===== */
+  header{border-bottom:3px dashed rgba(242,239,226,.45);padding:26px 0 20px;text-align:center;}
+  .kicker{letter-spacing:.35em;font-size:13px;color:var(--chalk-dim);}
+  h1{font-size:clamp(30px,7vw,46px);letter-spacing:.06em;margin:10px 0 2px;
+     text-shadow:0 0 1px rgba(242,239,226,.8),1px 1px 0 rgba(0,0,0,.35);}
+  .subtitle{font-size:clamp(15px,3.6vw,20px);color:var(--chalk-yellow);letter-spacing:.14em;}
+  .tagline{margin:14px auto 0;max-width:620px;color:var(--chalk-dim);}
+  .tagline strong{color:var(--chalk);}
+
+  /* ===== 10 秒懂怎麼玩：三步驟粉筆框 ===== */
+  .howto{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:24px 0 6px;}
+  .step{border:2px dashed rgba(242,239,226,.55);padding:12px 14px;}
+  .step:nth-child(1){transform:rotate(-.6deg);}
+  .step:nth-child(2){transform:rotate(.5deg);}
+  .step:nth-child(3){transform:rotate(-.4deg);}
+  .step .no{font-size:26px;color:var(--chalk-yellow);font-weight:700;}
+  .step p{margin:4px 0 0;font-size:15.5px;}
+  @media (max-width:640px){.howto{grid-template-columns:1fr;}.step{transform:none !important;}}
+
+  /* ===== 主舞台 ===== */
+  section{margin-top:38px;}
+  h2{font-size:clamp(22px,5vw,30px);border-bottom:2px dashed rgba(245,215,110,.6);
+     padding-bottom:8px;margin-bottom:16px;}
+  h2 .en{font-size:.55em;color:var(--chalk-dim);letter-spacing:.1em;margin-left:10px;}
+  .stage{border:3px solid rgba(242,239,226,.7);background:var(--board-dark);padding:14px;position:relative;}
+  .stage.shake{animation:shake .55s ease-in-out;}
+  @keyframes shake{
+    0%,100%{transform:translateX(0);}
+    15%{transform:translateX(-9px) rotate(-.4deg);}
+    35%{transform:translateX(8px) rotate(.4deg);}
+    55%{transform:translateX(-6px);}
+    75%{transform:translateX(5px);}
+  }
+  .stamp{
+    position:absolute;top:34%;left:50%;z-index:5;pointer-events:none;
+    transform:translate(-50%,-50%) rotate(-11deg) scale(2.4);
+    border:5px solid var(--chalk-red);color:var(--chalk-red);
+    font-size:clamp(34px,9vw,58px);font-weight:900;letter-spacing:.18em;
+    padding:2px 22px 6px;opacity:0;background:rgba(23,36,30,.55);
+  }
+  .stamp.show{opacity:1;transform:translate(-50%,-50%) rotate(-11deg) scale(1);
+    transition:transform .22s ease-in,opacity .12s;}
+  canvas{display:block;width:100%;height:300px;}
+  @media (max-width:640px){canvas{height:240px;}}
+  .chart-note{font-size:13.5px;color:var(--chalk-dim);margin-top:6px;}
+  .chart-note .sw{display:inline-block;width:22px;border-top:3px solid var(--chalk-yellow);
+    vertical-align:middle;margin:0 4px 3px 10px;}
+  .chart-note .sw.red-line{border-top:3px dashed var(--chalk-red);}
+  .chart-note .sw.white-line{border-top:3px dashed var(--chalk);}
+
+  /* ===== 數字面板：粉筆表格感 ===== */
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);border:2px dashed rgba(242,239,226,.5);
+    margin-top:14px;}
+  .stat{padding:8px 12px;border-right:1px dashed rgba(242,239,226,.3);
+    border-bottom:1px dashed rgba(242,239,226,.3);}
+  .stat:nth-child(3n){border-right:none;}
+  .stat:nth-child(n+4){border-bottom:none;}
+  .stat .label{font-size:13px;color:var(--chalk-dim);letter-spacing:.08em;}
+  .stat .value{font-size:clamp(18px,4.6vw,24px);font-weight:700;}
+  @media (max-width:640px){.stats{grid-template-columns:repeat(2,1fr);}
+    .stat{border-right:1px dashed rgba(242,239,226,.3);border-bottom:1px dashed rgba(242,239,226,.3);}
+    .stat:nth-child(2n){border-right:none;}
+    .stat:nth-child(n+5){border-bottom:none;}}
+
+  /* ===== 拉桿控制 ===== */
+  .controls{margin-top:18px;}
+  .control{margin-bottom:16px;}
+  .control label{display:flex;justify-content:space-between;align-items:baseline;
+    font-size:16px;margin-bottom:2px;}
+  .control label .val{font-size:24px;font-weight:900;color:var(--chalk-yellow);}
+  input[type=range]{width:100%;height:34px;accent-color:var(--chalk-yellow);cursor:pointer;}
+  input[type=range]:disabled{opacity:.35;cursor:not-allowed;}
+  .scale{display:flex;justify-content:space-between;font-size:12.5px;color:var(--chalk-dim);margin-top:-4px;}
+  .preview{border-left:5px solid var(--chalk-red);padding:6px 0 6px 14px;margin:14px 0 4px;
+    font-size:18px;}
+  .preview .big{font-size:26px;font-weight:900;color:var(--chalk-red);}
+
+  /* ===== 按鈕：粉筆框按鈕 ===== */
+  .btn-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;}
+  button{
+    font-family:inherit;font-size:16.5px;font-weight:700;cursor:pointer;
+    background:transparent;color:var(--chalk);
+    border:2.5px solid var(--chalk);padding:10px 18px;letter-spacing:.04em;
+  }
+  button:hover:not(:disabled){background:rgba(242,239,226,.12);}
+  button:disabled{opacity:.32;cursor:not-allowed;}
+  button.primary{border-color:var(--chalk-yellow);color:var(--chalk-yellow);font-size:18px;padding:12px 22px;}
+  button.primary:hover:not(:disabled){background:rgba(245,215,110,.14);}
+  button.danger{border-color:var(--chalk-red);color:var(--chalk-red);}
+  button.small{font-size:14.5px;padding:7px 13px;border-width:2px;}
+  .event-log{min-height:28px;margin-top:12px;color:var(--chalk-blue);font-size:15.5px;}
+
+  /* ===== 結算面板 ===== */
+  .result{display:none;border:3px dashed var(--chalk-yellow);padding:16px 18px;margin-top:18px;}
+  .result.show{display:block;}
+  .result h3{font-size:24px;margin-bottom:6px;}
+  .result p{margin:5px 0;}
+  .result table{border-collapse:collapse;margin:12px 0;width:100%;font-size:15.5px;}
+  .result th,.result td{border:1px dashed rgba(242,239,226,.45);padding:6px 10px;text-align:left;}
+  .result th{color:var(--chalk-dim);font-weight:400;}
+
+  /* ===== 教學段落 ===== */
+  .lesson p{margin:10px 0;}
+  .formula{
+    border:2px dashed rgba(245,215,110,.75);padding:14px 18px;margin:16px 0;
+    font-size:clamp(16px,4.4vw,20px);text-align:center;transform:rotate(-.4deg);
+  }
+  .formula .note{display:block;font-size:13.5px;color:var(--chalk-dim);margin-top:6px;transform:none;}
+  table.chalk-table{border-collapse:collapse;width:100%;margin:14px 0;font-size:16px;}
+  table.chalk-table th,table.chalk-table td{
+    border:1px dashed rgba(242,239,226,.45);padding:8px 12px;text-align:center;}
+  table.chalk-table th{color:var(--chalk-yellow);letter-spacing:.06em;}
+  table.chalk-table td:first-child{font-weight:900;}
+  .callout{border-left:5px solid var(--chalk-yellow);padding:4px 0 4px 16px;margin:16px 0;}
+  .callout.red-edge{border-left-color:var(--chalk-red);}
+  ul.chalk-list{margin:8px 0;padding-left:22px;}
+  ul.chalk-list li{margin:6px 0;}
+  footer{margin-top:48px;border-top:3px dashed rgba(242,239,226,.45);padding-top:18px;
+    color:var(--chalk-dim);font-size:14.5px;}
+  footer strong{color:var(--chalk);}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">互動講解 · AN EXPLORABLE</div>
+  <h1>槓桿爆倉遊樂場</h1>
+  <div class="subtitle">LIQUIDATION PLAYGROUND</div>
+  <p class="tagline">用<strong>假錢</strong>開一筆槓桿倉位，親眼看它怎麼活、怎麼爆。<br>
+  Play with fake money. Watch leverage keep you alive — or wipe you out.</p>
+</header>
+
+<div class="howto">
+  <div class="step"><span class="no">1</span><p><strong>拉桿</strong>：選槓桿倍數和押多少保證金。</p></div>
+  <div class="step"><span class="no">2</span><p><strong>按開始</strong>：價格開始亂走，紅色虛線是你的強平價。</p></div>
+  <div class="step"><span class="no">3</span><p><strong>活下去</strong>：價格碰到紅線，你就爆倉了。可以隨時平倉逃跑。</p></div>
+</div>
+
+<section id="stage-section">
+  <h2>先玩一次<span class="en">TRY IT FIRST</span></h2>
+  <p>你有 <strong class="yellow">1,000 USDT 假錢</strong>。假設某個幣現在 <strong>100 元</strong>，你看好它會漲（做多）。
+  槓桿的意思是：你押 100 元，平台借你放大成更大的倉位——漲的時候賺放大倍，跌的時候也賠放大倍。</p>
+
+  <div class="stage" id="stage">
+    <div class="stamp" id="stamp">爆倉</div>
+    <canvas id="chart"></canvas>
+    <div class="chart-note">
+      圖例：<span class="sw"></span>價格<span class="sw white-line"></span>進場價 100<span class="sw red-line"></span>強平價（碰到就爆）
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="label">現價 PRICE</div><div class="value mono" id="statPrice">100.00</div></div>
+      <div class="stat"><div class="label">強平價 LIQUIDATION</div><div class="value mono red" id="statLiq">—</div></div>
+      <div class="stat"><div class="label">離爆倉還差</div><div class="value mono" id="statDist">—</div></div>
+      <div class="stat"><div class="label">總權益 EQUITY</div><div class="value mono" id="statEquity">1,000</div></div>
+      <div class="stat"><div class="label">這筆賺賠 P&amp;L</div><div class="value mono" id="statPnl">0</div></div>
+      <div class="stat"><div class="label">進度 PROGRESS</div><div class="value mono" id="statProgress">未開倉</div></div>
+    </div>
+
+    <div class="controls">
+      <div class="control">
+        <label for="levRange">槓桿倍數 LEVERAGE <span class="val mono" id="levVal">10x</span></label>
+        <input type="range" id="levRange" min="1" max="50" step="1" value="10">
+        <div class="scale"><span>1x 不借錢</span><span>10x</span><span>25x</span><span>50x 瘋狂</span></div>
+      </div>
+      <div class="control">
+        <label for="marginRange">押的保證金 MARGIN（USDT） <span class="val mono" id="marginVal">200</span></label>
+        <input type="range" id="marginRange" min="50" max="1000" step="50" value="200">
+        <div class="scale"><span>50</span><span>沒押的錢留在口袋當預備金</span><span>1,000 全押</span></div>
+      </div>
+      <div class="preview" id="preview"></div>
+
+      <div class="btn-row">
+        <button type="button" class="primary" id="btnFree">開始自由實驗</button>
+        <button type="button" class="primary" id="btnChallenge">挑戰：活過 30 天</button>
+        <button type="button" id="btnPause" disabled>暫停</button>
+        <button type="button" class="danger" id="btnClose" disabled>平倉逃跑</button>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="small" id="btnAdd" disabled>加保證金 100（把紅線往下推）</button>
+        <button type="button" class="small" id="btnReduce" disabled>減倉一半（賠的速度減半）</button>
+      </div>
+      <div class="event-log" id="eventLog">拉好桿，按「開始自由實驗」。建議第一次先用 50x，看看能活幾秒。</div>
+    </div>
+
+    <div class="result" id="resultPanel" aria-live="polite"></div>
+  </div>
+</section>
+
+<section class="lesson">
+  <h2>為什麼跌一點點就爆倉？<span class="en">WHY SO FRAGILE?</span></h2>
+  <p>先講白話版。你押 200 元開 10 倍槓桿，等於拿 <strong>2,000 元</strong>的倉位在賭。
+  價格跌 1%，倉位就賠 20 元——那是你押的錢的 10%。
+  價格跌 10%，賠 200 元，你押的錢剛好賠光。</p>
+  <p>但平台不會等你賠光才動手。它要求你的帳戶裡<strong>至少留一小筆錢</strong>，叫
+  <strong class="yellow">維持保證金（maintenance margin）</strong>，這裡假設是倉位的 0.5%。
+  你的錢跌到只剩這條底線，平台就強制把你的倉位賣掉，這就叫<strong class="red">強平／爆倉（liquidation）</strong>。
+  為什麼這麼急？因為再跌下去，賠的錢會超過你押的，變成平台要替你扛。所以它先下手為強。</p>
+
+  <div class="formula mono">
+    強平價 ≈ 進場價 × ( 1 − 1/槓桿 + 維持保證金率 )
+    <span class="note">簡化模型：只算做多、逐倉，不含手續費、資金費率和滑價。真實平台公式各有不同，但道理一樣。</span>
+  </div>
+
+  <p>把進場價 100 元代進去，你會發現一件很不直覺的事：</p>
+  <table class="chalk-table">
+    <tr><th>槓桿</th><th>強平價</th><th>跌多少就爆</th><th>白話</th></tr>
+    <tr><td>2x</td><td class="mono">50.5</td><td class="mono">−49.5%</td><td>要腰斬才爆</td></tr>
+    <tr><td>5x</td><td class="mono">80.5</td><td class="mono">−19.5%</td><td>一次大跌就危險</td></tr>
+    <tr><td>10x</td><td class="mono">90.5</td><td class="mono">−9.5%</td><td>幣圈一天跌 10% 不稀奇</td></tr>
+    <tr><td>20x</td><td class="mono">95.5</td><td class="mono">−4.5%</td><td>普通震盪就出事</td></tr>
+    <tr><td>50x</td><td class="mono">98.5</td><td class="mono">−1.5%</td><td>打個噴嚏就爆了</td></tr>
+  </table>
+  <div class="callout">
+    <p style="margin:0;">重點不是「槓桿賺比較多」，而是<strong>槓桿把你能承受的跌幅砍到只剩幾分之一</strong>。
+    價格最後漲回去也沒用——爆倉那一刻，你已經被踢出局了。<br>
+    <span class="dim">Leverage doesn't just multiply gains. It shrinks the drop you can survive — and once you're liquidated, the recovery happens without you.</span></p>
+  </div>
+  <p>還有一個常被忽略的點：<strong>1 倍槓桿</strong>（不借錢）強平價在 0.5 元，幾乎不可能爆。
+  價格跌再多，你都還握著幣，等它漲回來。槓桿拿走的，正是這種「等下去的權利」。</p>
+</section>
+
+<section class="lesson">
+  <h2>同一個走勢，換低槓桿重跑<span class="en">SAME PATH, LOWER LEVERAGE</span></h2>
+  <p>剛才爆倉的那條價格走勢，如果槓桿低一點，結局會怎樣？
+  這裡可以把<strong>一模一樣的走勢</strong>重播一次，只換槓桿，其他都不變——這是科學實驗的對照組。</p>
+  <p>先在上面跑完一局（爆倉或平倉都可以），結算畫面會出現「同走勢重跑」按鈕，
+  也可以直接按這裡：</p>
+  <div class="btn-row">
+    <button type="button" id="btnReplayLesson" disabled>用上一局的走勢，以 2x 重跑</button>
+  </div>
+  <p class="dim" id="replayHint">（還沒有上一局。先去上面跑一局，這顆按鈕就會亮起來。）</p>
+  <p>你多半會發現：同樣的跌幅，高槓桿在半路就被踢出局，低槓桿卻撐過去，
+  甚至最後還賺錢。<strong>差別不在眼光，在活不活得到最後。</strong></p>
+</section>
+
+<section class="lesson">
+  <h2>挑戰模式：活過 30 天<span class="en">SURVIVE 30 DAYS</span></h2>
+  <p>自由實驗是看熱鬧，挑戰模式是認真的：價格會連走 <strong>30 天</strong>（模擬），
+  中間有平靜的日子，也會有突然的大跌日。目標只有一個：<strong class="yellow">第 30 天結束時還活著，而且盡量多賺</strong>。</p>
+  <ul class="chalk-list">
+    <li><strong>先想策略再開始</strong>：槓桿開多少？押多少、留多少預備金？全押就沒錢救倉。</li>
+    <li><strong>加保證金</strong>：從預備金撥 100 進去，強平價（紅線）會往下移，離爆倉遠一點。代價是押進去的錢也一起冒險。</li>
+    <li><strong>減倉一半</strong>：賣掉一半倉位，賺賠速度減半。注意：強平價不會變，因為保證金和倉位同比例縮小——它救的是「賠錢速度」，不是「爆倉距離」。</li>
+    <li><strong>平倉逃跑</strong>：覺得不對勁就全賣掉，落袋為安。活著離場也是一種贏。</li>
+    <li>可以按<strong>暫停</strong>慢慢想，不用手忙腳亂。</li>
+  </ul>
+  <div class="btn-row">
+    <button type="button" class="primary" id="btnChallenge2">開始 30 天挑戰</button>
+  </div>
+  <p class="dim">小提示：先用 20x 全押試一次，感受一下第幾天出局。再想想，換成 5x、只押一半，會不會活得久很多？</p>
+</section>
+
+<section class="lesson">
+  <h2>所以，槓桿到底是什麼？<span class="en">THE TAKEAWAY</span></h2>
+  <div class="callout red-edge">
+    <p style="margin:0;">槓桿不是「賺比較快」的工具，它是<strong>用生存空間換速度</strong>的交易：
+    你把能承受的跌幅賣掉，換取漲的時候多賺幾倍。問題是，市場的正常震盪，
+    就足以把高槓桿的人震出局——哪怕他們方向看對了。</p>
+  </div>
+  <p>下次看到有人曬「50 倍槓桿翻倍」的截圖，想想這張黑板：
+  他沒曬的，是跌 1.5% 就歸零的那一面。</p>
+</section>
+
+<footer>
+  <p><strong>風險教育聲明：</strong>這個網站是教學用的互動教材，所有金額都是假錢，
+  價格走勢是程式隨機生成的，<strong>不是投資建議</strong>，也不能用來預測真實市場。
+  模型經過簡化（只算做多、逐倉、維持保證金率 0.5%，不含手續費、資金費率、滑價），
+  真實平台的強平規則更複雜。槓桿交易可能讓你賠光本金，未成年請勿參與真實槓桿交易。</p>
+  <p class="dim">Liquidation Playground — an explorable about leverage. Fake money, real lesson: survival first.</p>
+</footer>
+
+</div>
+<script>
+"use strict";
+/* ============================================================
+   槓桿爆倉遊樂場 — 核心邏輯
+   模型（簡化版）：只做多、逐倉、維持保證金率 0.5%
+   強平價 ≈ 進場價 × (1 − 1/槓桿 + 維持保證金率)
+   ============================================================ */
+var MMR = 0.005;          // 維持保證金率 0.5%
+var ENTRY = 100;          // 進場價固定 100，方便心算
+var START_WEALTH = 1000;  // 每局假錢總額
+var TICKS_PER_DAY = 20;   // 挑戰模式：20 個價格點 = 1 天
+var CHALLENGE_DAYS = 30;
+var FREE_TICKS = 300;     // 自由實驗走勢長度
+
+/* ---------- 純邏輯函式（可獨立測試） ---------- */
+
+// 開倉當下的強平價
+function liquidationPrice(entry, leverage, mmr) {
+  return entry * (1 - 1 / leverage + mmr);
+}
+// 跌多少比例就爆倉（例如 10x → 0.095 = 9.5%）
+function dropToLiquidation(leverage, mmr) {
+  return 1 / leverage - mmr;
+}
+// 倉位權益 = 押的保證金 + 倉位數量 × (現價 − 進場價)
+function positionEquity(margin, qty, entry, price) {
+  return margin + qty * (price - entry);
+}
+// 維持保證金底線：權益跌到這裡就強平
+function maintenanceMargin(qty, entry, mmr) {
+  return qty * entry * mmr;
+}
+// 目前狀態下的強平價（加保證金後會變，所以用狀態推導）
+// 解 margin + qty×(P − entry) = qty×entry×mmr，得到 P
+function liquidationPriceFromState(margin, qty, entry, mmr) {
+  return entry - (margin - qty * entry * mmr) / qty;
+}
+// 可重現的隨機數產生器（同一個 seed → 同一條走勢，對照重跑靠它）
+function mulberry32(seed) {
+  var a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    var t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// 產生價格走勢：隨機漫步 + 偶爾跳空；挑戰模式每天有不同的「天氣」
+function generatePath(seed, ticks, challenge) {
+  var rng = mulberry32(seed);
+  var path = [ENTRY];
+  var price = ENTRY;
+  var drift = 0, vol = 0.006; // 自由實驗：無漲跌傾向，純波動（槓桿不是免費午餐）
+  for (var i = 1; i <= ticks; i++) {
+    if (challenge && (i - 1) % TICKS_PER_DAY === 0) {
+      var r = rng();
+      if (r < 0.20) { drift = -0.0018; vol = 0.008; }        // 大跌日
+      else if (r < 0.50) { drift = 0.0012; vol = 0.0055; }   // 上漲日
+      else if (r < 0.70) { drift = -0.0005; vol = 0.006; }   // 震盪偏弱
+      else { drift = 0.0001; vol = 0.0032; }                 // 平靜日
+    }
+    // 用兩個亂數相加近似常態分布，避免極端值太常出現
+    var shock = (rng() + rng() - 1) * vol * 1.7;
+    var jump = 0;
+    if (rng() < 0.008) jump = (rng() - 0.55) * 0.035; // 約 0.8% 機率跳空，偏向下
+    price = price * Math.exp(drift + shock + jump);
+    if (price < 1) price = 1; // 價格下限，避免負數
+    path.push(price);
+  }
+  return path;
+}
+
+/* ---------- 遊戲狀態 ---------- */
+var state = {
+  mode: null,          // 'free' | 'challenge' | 'replay'
+  running: false,
+  paused: false,
+  path: [],
+  idx: 0,
+  seed: 0,
+  leverage: 10,
+  margin: 200,         // 押進倉位的保證金
+  reserve: 800,        // 口袋裡的預備金
+  qty: 0,              // 倉位數量（幾顆幣）
+  reductions: 0,
+  timer: null,
+  lastRun: null        // 上一局 {path, margin, leverage, total, liquidated, label}
+};
+
+function currentPrice() { return state.path[state.idx]; }
+function currentLiq() {
+  return liquidationPriceFromState(state.margin, state.qty, ENTRY, MMR);
+}
+function totalWealth(price) {
+  return state.reserve + positionEquity(state.margin, state.qty, ENTRY, price);
+}
+
+/* ---------- DOM（在瀏覽器才執行，方便 node 測試純邏輯） ---------- */
+if (typeof document !== "undefined") {
+  var $ = function (id) { return document.getElementById(id); };
+  var els = {
+    stage: $("stage"), stamp: $("stamp"), canvas: $("chart"),
+    lev: $("levRange"), margin: $("marginRange"),
+    levVal: $("levVal"), marginVal: $("marginVal"), preview: $("preview"),
+    statPrice: $("statPrice"), statLiq: $("statLiq"), statDist: $("statDist"),
+    statEquity: $("statEquity"), statPnl: $("statPnl"), statProgress: $("statProgress"),
+    btnFree: $("btnFree"), btnChallenge: $("btnChallenge"), btnChallenge2: $("btnChallenge2"),
+    btnPause: $("btnPause"), btnClose: $("btnClose"),
+    btnAdd: $("btnAdd"), btnReduce: $("btnReduce"),
+    btnReplayLesson: $("btnReplayLesson"), replayHint: $("replayHint"),
+    eventLog: $("eventLog"), result: $("resultPanel")
+  };
+
+  function fmt(n, digits) {
+    return n.toLocaleString("en-US", {
+      minimumFractionDigits: digits || 0,
+      maximumFractionDigits: digits || 0
+    });
+  }
+  function signed(n) { return (n >= 0 ? "+" : "−") + fmt(Math.abs(Math.round(n))); }
+  function log(msg) { els.eventLog.textContent = msg; }
+
+  /* ----- 拉桿預覽：還沒開始就先算給你看會多脆弱 ----- */
+  function updatePreview() {
+    var lev = Number(els.lev.value);
+    var margin = Number(els.margin.value);
+    els.levVal.textContent = lev + "x";
+    els.marginVal.textContent = fmt(margin);
+    var liq = liquidationPrice(ENTRY, lev, MMR);
+    var drop = dropToLiquidation(lev, MMR) * 100;
+    var notional = margin * lev;
+    var mood = lev >= 30 ? "這不是投資，這是擲骰子。"
+      : lev >= 15 ? "普通震盪就可能出事。"
+      : lev >= 6 ? "一次大跌日就危險。"
+      : lev >= 2 ? "相對耐震，但不是不會爆。"
+      : "不借錢，幾乎爆不了。";
+    els.preview.innerHTML =
+      "押 " + fmt(margin) + " 開 " + lev + "x ＝ 倉位 " + fmt(notional) + " 元。" +
+      "強平價 <strong class=\"mono\">" + liq.toFixed(1) + "</strong>，價格只要跌 " +
+      "<span class=\"big mono\">" + drop.toFixed(1) + "%</span> 你就爆倉。" + mood;
+    if (!state.running) drawChart();
+  }
+  els.lev.addEventListener("input", updatePreview);
+  els.margin.addEventListener("input", updatePreview);
+
+  /* ----- 畫圖：黑板上的粉筆折線 ----- */
+  function drawChart() {
+    var canvas = els.canvas;
+    var dpr = window.devicePixelRatio || 1;
+    var w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    var padL = 46, padR = 14, padT = 16, padB = 22;
+    var plotW = w - padL - padR, plotH = h - padT - padB;
+    var path = state.path.length ? state.path : [ENTRY, ENTRY];
+    var seen = path.slice(0, Math.max(state.idx + 1, 2));
+    var total = path.length - 1;
+
+    var yMax = Math.max.apply(null, seen.concat([ENTRY]));
+    var yMin = Math.min.apply(null, seen.concat([ENTRY]));
+    var liq = state.qty > 0 ? currentLiq()
+      : liquidationPrice(ENTRY, Number(els.lev.value), MMR);
+    // 強平價離太遠就不硬塞進圖裡（那本身就是教學：低槓桿的紅線遠在天邊）
+    var range = Math.max(yMax - yMin, 2);
+    var liqInView = liq >= yMin - range * 0.9;
+    if (liqInView) yMin = Math.min(yMin, liq);
+    var pad = (yMax - yMin) * 0.12 + 0.4;
+    yMax += pad; yMin -= pad;
+
+    function X(i) { return padL + (i / total) * plotW; }
+    function Y(p) { return padT + (1 - (p - yMin) / (yMax - yMin)) * plotH; }
+
+    // 粉筆格線 + 價格標籤
+    ctx.font = "12px ui-monospace, monospace";
+    for (var g = 0; g <= 4; g++) {
+      var gp = yMin + (yMax - yMin) * g / 4;
+      var gy = Y(gp);
+      ctx.strokeStyle = "rgba(242,239,226,0.14)";
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(201,198,180,0.9)";
+      ctx.fillText(gp.toFixed(0), 8, gy + 4);
+    }
+
+    // 進場價（白虛線）
+    ctx.strokeStyle = "rgba(242,239,226,0.75)";
+    ctx.setLineDash([7, 5]); ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(padL, Y(ENTRY)); ctx.lineTo(w - padR, Y(ENTRY)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(242,239,226,0.9)";
+    ctx.fillText("進場 100", padL + 4, Y(ENTRY) - 6);
+
+    // 強平價（紅虛線）
+    ctx.strokeStyle = "#ff9a86"; ctx.fillStyle = "#ff9a86";
+    if (liqInView) {
+      ctx.setLineDash([7, 5]); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(padL, Y(liq)); ctx.lineTo(w - padR, Y(liq)); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText("強平價 " + liq.toFixed(1) + " 碰到就爆", padL + 4, Y(liq) + 18);
+    } else {
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText("↓ 強平價 " + liq.toFixed(1) + "（在圖下方很遠，暫時安全）", padL + 4, h - 6);
+    }
+
+    // 價格折線（黃粉筆）
+    if (state.path.length) {
+      ctx.strokeStyle = "#f5d76e"; ctx.lineWidth = 2.6;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      for (var i = 0; i < seen.length; i++) {
+        if (i === 0) ctx.moveTo(X(i), Y(seen[i]));
+        else ctx.lineTo(X(i), Y(seen[i]));
+      }
+      ctx.stroke();
+      // 目前價格的粉筆點
+      var px = X(state.idx), py = Y(currentPrice());
+      ctx.fillStyle = "#f5d76e";
+      ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.font = "bold 14px ui-monospace, monospace";
+      ctx.fillText(currentPrice().toFixed(1), Math.min(px + 8, w - 52), py - 8);
+    } else {
+      ctx.fillStyle = "rgba(201,198,180,0.95)";
+      ctx.font = "16px sans-serif";
+      ctx.fillText("價格走勢會畫在這裡。拉好桿，按開始。", padL + 6, h / 2);
+    }
+  }
+  window.addEventListener("resize", drawChart);
+
+  /* ----- 數字面板 ----- */
+  function updateStats() {
+    if (!state.path.length) return;
+    var price = currentPrice();
+    var liq = currentLiq();
+    var wealth = totalWealth(price);
+    var pnl = wealth - START_WEALTH;
+    els.statPrice.textContent = price.toFixed(2);
+    els.statPrice.className = "value mono " + (price >= ENTRY ? "green" : "red");
+    els.statLiq.textContent = liq.toFixed(2);
+    var dist = (price - liq) / price * 100;
+    els.statDist.textContent = dist.toFixed(1) + "%";
+    els.statDist.className = "value mono " + (dist < 3 ? "red" : dist < 8 ? "yellow" : "green");
+    els.statEquity.textContent = fmt(Math.round(wealth));
+    els.statPnl.textContent = signed(pnl);
+    els.statPnl.className = "value mono " + (pnl >= 0 ? "green" : "red");
+    if (state.mode === "challenge") {
+      var day = Math.min(Math.floor(state.idx / TICKS_PER_DAY) + 1, CHALLENGE_DAYS);
+      els.statProgress.textContent = "第 " + day + " / 30 天";
+    } else {
+      els.statProgress.textContent =
+        Math.round(state.idx / (state.path.length - 1) * 100) + "%";
+    }
+  }
+
+  function setControlsRunning(running) {
+    els.lev.disabled = running;
+    els.margin.disabled = running;
+    els.btnFree.disabled = running;
+    els.btnChallenge.disabled = running;
+    els.btnChallenge2.disabled = running;
+    els.btnPause.disabled = !running;
+    els.btnClose.disabled = !running;
+    els.btnAdd.disabled = !running;
+    els.btnReduce.disabled = !running;
+    els.btnPause.textContent = "暫停";
+  }
+
+  /* ----- 開局 ----- */
+  function startRun(mode, opts) {
+    opts = opts || {};
+    stopTimer();
+    state.mode = mode;
+    state.leverage = opts.leverage || Number(els.lev.value);
+    state.margin = opts.margin || Number(els.margin.value);
+    state.reserve = START_WEALTH - state.margin;
+    state.qty = state.margin * state.leverage / ENTRY;
+    state.reductions = 0;
+    state.idx = 0;
+    state.paused = false;
+    if (opts.path) {
+      state.path = opts.path.slice(); // 對照重跑：同一條走勢
+    } else {
+      state.seed = Math.floor(Math.random() * 1e9);
+      var ticks = mode === "challenge" ? TICKS_PER_DAY * CHALLENGE_DAYS : FREE_TICKS;
+      state.path = generatePath(state.seed, ticks, mode === "challenge");
+    }
+    state.running = true;
+    els.stamp.classList.remove("show");
+    els.result.classList.remove("show");
+    setControlsRunning(true);
+    updateStats();
+    drawChart();
+    if (mode === "challenge") {
+      log("挑戰開始：" + state.leverage + "x，押 " + fmt(state.margin) +
+          "，預備金 " + fmt(state.reserve) + "。活過 30 天！");
+    } else if (mode === "replay") {
+      log("對照重跑：同一條走勢，換成 " + state.leverage + "x。看這次活不活得過去。");
+    } else {
+      log("開倉了：" + state.leverage + "x，倉位 " + fmt(state.margin * state.leverage) +
+          " 元，強平價 " + currentLiq().toFixed(1) + "。盯著紅線。");
+    }
+    state.timer = setInterval(tick, mode === "challenge" ? 55 : 45);
+  }
+
+  function stopTimer() {
+    if (state.timer) { clearInterval(state.timer); state.timer = null; }
+  }
+
+  function tick() {
+    if (state.paused || !state.running) return;
+    state.idx++;
+    var price = currentPrice();
+    // 爆倉判定：價格碰到或跌破強平價
+    if (price <= currentLiq()) {
+      updateStats(); drawChart();
+      endRun(true);
+      return;
+    }
+    updateStats(); drawChart();
+    if (state.idx >= state.path.length - 1) endRun(false, "走勢走完了，自動平倉結算。");
+  }
+
+  /* ----- 結算 ----- */
+  function endRun(liquidated, reason) {
+    stopTimer();
+    state.running = false;
+    setControlsRunning(false);
+    var price = currentPrice();
+    var total, headline, detail;
+    var day = Math.min(Math.floor(state.idx / TICKS_PER_DAY) + 1, CHALLENGE_DAYS);
+
+    if (liquidated) {
+      // 爆倉後倉位被強制賣掉，只剩一點殘值（最多是維持保證金，跳空可能更少甚至歸零）
+      var remaining = Math.max(0, Math.min(
+        positionEquity(state.margin, state.qty, ENTRY, price),
+        maintenanceMargin(state.qty, ENTRY, MMR)));
+      total = state.reserve + remaining;
+      els.stamp.classList.add("show");
+      els.stage.classList.remove("shake");
+      void els.stage.offsetWidth; // 重新觸發動畫
+      els.stage.classList.add("shake");
+      headline = state.mode === "challenge"
+        ? "第 " + day + " 天，爆倉出局"
+        : "爆倉了";
+      detail = "價格跌到 " + price.toFixed(2) + "，碰到強平價 " + currentLiq().toFixed(2) +
+        "，平台強制平倉。押的保證金幾乎全沒了" +
+        (state.reserve > 0 ? "，好在口袋裡還留著預備金 " + fmt(Math.round(state.reserve)) + "。" : "，而且你是全押，一毛預備金都沒留。") +
+        "注意：之後價格就算漲回去，也跟你沒關係了。";
+    } else {
+      total = totalWealth(price);
+      var pnl = total - START_WEALTH;
+      if (state.mode === "challenge") {
+        headline = pnl >= 0 ? "活過 30 天，還賺了！" : "活過 30 天，但賠錢離場";
+      } else {
+        headline = pnl >= 0 ? "安全下莊" : "賠錢離場，但至少沒爆";
+      }
+      detail = (reason || "") + "平倉價 " + price.toFixed(2) + "，總權益 " +
+        fmt(Math.round(total)) + " USDT（" + signed(pnl) + "）。" +
+        (pnl >= 0 ? "這次運氣和策略都站在你這邊。" : "沒爆倉就是保留了下一次的機會。");
+    }
+
+    var pnlTotal = total - START_WEALTH;
+    var html = "<h3>" + headline + "</h3><p>" + detail + "</p>" +
+      "<p class=\"mono\">本局：" + state.leverage + "x · 押 " + fmt(state.margin) +
+      " · 結算 " + fmt(Math.round(total)) + " USDT（" + signed(pnlTotal) + "）</p>";
+
+    // 對照重跑的比較表
+    if (state.mode === "replay" && state.lastRun) {
+      var prev = state.lastRun;
+      html += "<table><tr><th>同一條走勢</th><th>槓桿</th><th>結果</th><th>結算</th></tr>" +
+        "<tr><td>上一局</td><td class=\"mono\">" + prev.leverage + "x</td><td>" +
+        (prev.liquidated ? "<span class=\"red\">爆倉</span>" : "活下來") +
+        "</td><td class=\"mono\">" + fmt(Math.round(prev.total)) + "</td></tr>" +
+        "<tr><td>這一局</td><td class=\"mono\">" + state.leverage + "x</td><td>" +
+        (liquidated ? "<span class=\"red\">爆倉</span>" : "活下來") +
+        "</td><td class=\"mono\">" + fmt(Math.round(total)) + "</td></tr></table>" +
+        "<p>走勢一模一樣，差別只有槓桿。這就是「生存空間」的價格。</p>";
+    } else {
+      // 存下這一局，供對照重跑
+      state.lastRun = {
+        path: state.path.slice(),
+        margin: state.margin,
+        leverage: state.leverage,
+        total: total,
+        liquidated: liquidated
+      };
+      els.btnReplayLesson.disabled = false;
+      els.replayHint.textContent = "（上一局已存好。按下去，同走勢、2x 重跑一次。）";
+    }
+
+    html += "<div class=\"btn-row\">" +
+      "<button type=\"button\" id=\"btnReplay2\">同走勢 2x 重跑</button>" +
+      "<button type=\"button\" id=\"btnReplay5\">同走勢 5x 重跑</button>" +
+      "<button type=\"button\" id=\"btnAgain\">再來一局（新走勢）</button></div>";
+    els.result.innerHTML = html;
+    els.result.classList.add("show");
+    log(liquidated ? "爆倉結算完成。試試同走勢低槓桿重跑，看看差別。" : "結算完成。");
+
+    var replayBase = state.mode === "replay" && state.lastRun
+      ? { path: state.lastRun.path, margin: state.lastRun.margin }
+      : { path: state.path, margin: state.margin };
+    $("btnReplay2").addEventListener("click", function () {
+      startRun("replay", { path: replayBase.path, margin: replayBase.margin, leverage: 2 });
+    });
+    $("btnReplay5").addEventListener("click", function () {
+      startRun("replay", { path: replayBase.path, margin: replayBase.margin, leverage: 5 });
+    });
+    $("btnAgain").addEventListener("click", function () {
+      startRun(state.mode === "challenge" ? "challenge" : "free");
+    });
+  }
+
+  /* ----- 中途操作 ----- */
+  els.btnFree.addEventListener("click", function () { startRun("free"); });
+  els.btnChallenge.addEventListener("click", function () { startRun("challenge"); });
+  els.btnChallenge2.addEventListener("click", function () {
+    document.getElementById("stage-section").scrollIntoView({ behavior: "smooth" });
+    startRun("challenge");
+  });
+  els.btnPause.addEventListener("click", function () {
+    state.paused = !state.paused;
+    els.btnPause.textContent = state.paused ? "繼續" : "暫停";
+    log(state.paused ? "暫停中。慢慢想：要加保證金、減倉，還是逃跑？" : "繼續！");
+  });
+  els.btnClose.addEventListener("click", function () {
+    if (state.running) endRun(false, "你主動平倉逃跑了。");
+  });
+  els.btnAdd.addEventListener("click", function () {
+    if (!state.running) return;
+    var amt = Math.min(100, state.reserve);
+    if (amt <= 0) { log("預備金是 0，沒錢可以加了。這就是全押的代價。"); return; }
+    var before = currentLiq();
+    state.margin += amt;
+    state.reserve -= amt;
+    log("加了 " + fmt(amt) + " 保證金：強平價從 " + before.toFixed(1) +
+        " 降到 " + currentLiq().toFixed(1) + "，離爆倉遠一點了。預備金剩 " +
+        fmt(Math.round(state.reserve)) + "。");
+    updateStats(); drawChart();
+  });
+  els.btnReduce.addEventListener("click", function () {
+    if (!state.running) return;
+    if (state.reductions >= 4) { log("已經減到很小了，再減就沒倉位了。"); return; }
+    var price = currentPrice();
+    // 賣掉一半：一半保證金和一半賺賠回到口袋，倉位減半
+    state.reserve += state.margin / 2 + (state.qty / 2) * (price - ENTRY);
+    state.margin = state.margin / 2;
+    state.qty = state.qty / 2;
+    state.reductions++;
+    log("減倉一半完成。賺賠速度減半，但注意：強平價還是 " + currentLiq().toFixed(1) +
+        "，沒變——減倉救的是速度，不是距離。");
+    updateStats(); drawChart();
+  });
+  els.btnReplayLesson.addEventListener("click", function () {
+    if (!state.lastRun) return;
+    document.getElementById("stage-section").scrollIntoView({ behavior: "smooth" });
+    startRun("replay", {
+      path: state.lastRun.path, margin: state.lastRun.margin, leverage: 2
+    });
+  });
+
+  updatePreview();
+  drawChart();
+}
+
+/* 讓 node 測試能取用純邏輯函式（瀏覽器裡無作用） */
+if (typeof globalThis !== "undefined") {
+  globalThis.__LP = {
+    MMR: MMR, ENTRY: ENTRY,
+    liquidationPrice: liquidationPrice,
+    dropToLiquidation: dropToLiquidation,
+    positionEquity: positionEquity,
+    maintenanceMargin: maintenanceMargin,
+    liquidationPriceFromState: liquidationPriceFromState,
+    mulberry32: mulberry32,
+    generatePath: generatePath
+  };
+}
+</script>
+</body>
+</html>
